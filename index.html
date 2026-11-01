@@ -1001,11 +1001,24 @@ function toast(msg,err){
 }
 
 // ─── CARGA ────────────────────────────────────────────────────────────────────
+// Montos que Sheets guardó como fecha (antes de la v7.16.1 "12.50" podía volverse "2026-…")
+function montoDanado(x){return /^\d{4}-\d{2}-\d{2}$/.test(String(x==null?'':x).trim())}
+let _avisoMontos=false
+function avisarMontosDanados(){
+  if(_avisoMontos||!user||user.role==='cliente')return
+  const cs=(data.cuotas||[]).filter(c=>montoDanado(c.acordado)||montoDanado(c.pagado))
+  const n=cs.length+(data.abonos||[]).filter(a=>montoDanado(a.monto)).length
+  if(!n)return
+  _avisoMontos=true
+  setTimeout(function(){alert('⚠ Hay '+n+' monto(s) que se guardaron como fecha (aparecen como 2026).'+(cs.length?'\n\nCuotas a corregir:\n'+cs.slice(0,12).map(c=>'• '+(c.trabajoTitulo||'')+' — '+(c.label||'Cuota')).join('\n')+(cs.length>12?'\n…':''):'')+'\n\nAbre cada una con ✏️, escribe de nuevo el monto y guarda. Desde la v7.16.1 ya no vuelve a pasar.')},400)
+}
+
 async function loadData(){
   loading=true;syncMsg='Cargando...';syncErr=false;draw()
   const r=await apiGet('getData')
   if(r&&!r.error){
     data=mapData(r)
+    avisarMontosDanados()
     guardarCopiaLocal(data)
     sinConexion=false
     // Listas de accesos (sin contraseñas: el servidor nunca las envía)
@@ -1226,7 +1239,7 @@ const NAV_COLABORADOR=[
   {id:'mis_asignaciones',l:'Mis asignaciones',ic:'📋'},
 ]
 const TITLES={resumen:'Resumen de trabajos',mi_resumen:'Resumen de mis trabajos',contabilidad:'Contabilidad',mi_progreso:'Mi portal',mis_cuentas:'Mis pagos',ingresos:'Ingresos e informes',dashboard:'Dashboard',clientes:'Clientes',trabajos:'Trabajos',publicaciones:'Seguimiento de publicaciones',propuestas:'Propuestas y proformas',configuracion:'Configuración',cobros:'Cobros & Pagos',facturas:'Facturación electrónica',deudores:'Deudores',reuniones:'Reuniones',colaboradores:'Colaboradores & Asignaciones',usuarios:'Usuarios',mensajes:'Mensajes WhatsApp',mi_progreso:'Mi portal',mis_cuentas:'Mis pagos',mis_asignaciones:'Mis asignaciones'}
-const VERSION='v7.16.0'
+const VERSION='v7.16.1'
 
 function htmlApp(){
   const sc=syncErr?'sp-er':loading||syncing?'sp-ld':'sp-ok'
@@ -2614,14 +2627,17 @@ function mCuota(d){
   const titulo=isEdit?'Editar cuota':'Nueva cuota'
   const t=data.trabajos.find(x=>x.id===d.trabajoId),au=t?autoresDe(t).filter(a=>a.clienteId):[]
   const pag=isEdit&&t?pagadorIdDe(d,t):(t&&t.clienteId||'')
-  return'<h3>'+titulo+'</h3><div class="fg">'
+  const malA=montoDanado(d.acordado),malP=montoDanado(d.pagado)
+  return'<h3>'+titulo+'</h3>'
+    +(malA||malP?'<div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:9px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;color:#92400E">⚠ '+(malA&&malP?'El monto acordado y lo pagado se guardaron':malA?'El monto acordado se guardó':'Lo ya pagado se guardó')+' como fecha por un error anterior. Escríbelo de nuevo y pulsa Actualizar.</div>':'')
+    +'<div class="fg">'
     +(au.length>1?'<div class="full"><label>¿Quién paga esta cuota?</label><select id="q5">'+au.map(a=>'<option value="'+esc(a.clienteId)+'"'+(a.clienteId===pag?' selected':'')+'>'+esc(a.nombre||'—')+(a.rol==='correspondencia'?' (encargado)':'')+'</option>').join('')+'</select></div>':'')
     +'<div class="full"><label>Descripción / Nombre de cuota</label>'
     +'<input id="q0" value="'+esc(d.label||(d.nro?'Cuota '+d.nro:''))+'" placeholder="Ej: Anticipo, Cuota 1, Pago final..."/></div>'
     +'<div><label>Monto acordado ($) *</label>'
-    +'<input id="q1" type="number" min="0" step="0.01" value="'+esc(d.acordado||'')+'" placeholder="0.00"/></div>'
+    +'<input id="q1" type="number" min="0" step="0.01" value="'+esc(malA?'':d.acordado||'')+'" placeholder="0.00"/></div>'
     +'<div><label>Ya pagado ($)</label>'
-    +'<input id="q3" type="number" min="0" step="0.01" value="'+esc(d.pagado||0)+'"/></div>'
+    +'<input id="q3" type="number" min="0" step="0.01" value="'+esc(malP?'':d.pagado||0)+'"/></div>'
     +'<div><label>Fecha vencimiento</label>'
     +'<input id="q2" type="date" value="'+esc(toISO(d.fechaVencimiento)||new Date().toISOString().split('T')[0])+'"/></div>'
     +'<div class="full"><label>Estado</label><select id="q4">'
@@ -5498,8 +5514,8 @@ async function verificarScript(){
   if(!el)return
   if(!r||!r.ok){el.innerHTML='<span style="color:var(--red)">✗ Sin conexión con el Apps Script</span>';return}
   const p=r.permisos||{},sinPerm=p.drive===false||p.mail===false||p.completo===false
-  el.innerHTML=ver<860
-    ?'<span style="color:var(--amber)">⚠ Apps Script '+esc(r.script||'antiguo')+': publica la versión v7.16.0 (nueva versión en la misma implementación)</span>'
+  el.innerHTML=ver<861
+    ?'<span style="color:var(--amber)">⚠ Apps Script '+esc(r.script||'antiguo')+': publica la versión v7.16.1 (nueva versión en la misma implementación)</span>'
     :sinPerm
     ?'<span style="color:var(--red)">✗ Al Apps Script le faltan permisos de Google ('+([p.drive===false?'Google Drive':'',p.mail===false?'correo':''].filter(Boolean).join(', ')||'Drive para crear archivos u otros')+'). En el editor elige la función <strong>autorizarPermisos</strong>, pulsa ▶ Ejecutar y, en la pantalla de Google, marca <strong>todas las casillas</strong> antes de Continuar.</span>'
     :'<span style="color:var(--green)">✓ Apps Script '+esc(r.script)+' — permisos de Drive y correo concedidos, todo listo</span>'
